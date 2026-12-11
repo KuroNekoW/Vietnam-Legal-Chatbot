@@ -48,6 +48,10 @@ class MetadataProcessor:
             document.issuance_date
         )
 
+        for field in ("effective_date", "expiry_date", "legal_status"):
+            value = getattr(document, field, None)
+            setattr(document, field, cls.normalize(value) or None)
+
         document.signers = cls.normalize(
             document.signers
         )

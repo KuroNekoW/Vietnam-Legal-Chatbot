@@ -39,6 +39,9 @@ class ContextChunk:
 
     text: str
     rerank_score: float | None = None
+    effective_date: str | None = None
+    expiry_date: str | None = None
+    legal_status: str | None = None
 
     @property
     def hierarchy(self) -> list[str]:
@@ -163,6 +166,10 @@ class DocumentContext:
     url: str | None
     signers: str | None
 
+    effective_date: str | None = None
+    expiry_date: str | None = None
+    legal_status: str | None = None
+
     articles: list[ArticleContext] = field(default_factory=list)
 
     @property
@@ -194,6 +201,13 @@ class DocumentContext:
             lines.append(
                 f"Ngày ban hành: {self.issuance_date}"
             )
+
+        if self.effective_date:
+            lines.append(f"Ngày có hiệu lực: {self.effective_date}")
+        if self.expiry_date:
+            lines.append(f"Ngày hết hiệu lực: {self.expiry_date}")
+        if self.legal_status:
+            lines.append(f"Trạng thái hiệu lực: {self.legal_status}")
 
         if self.signers:
             lines.append(

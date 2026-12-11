@@ -243,6 +243,9 @@ class ContextBuilder:
                 "rerank_score",
                 None,
             ),
+            effective_date=getattr(chunk, "effective_date", None),
+            expiry_date=getattr(chunk, "expiry_date", None),
+            legal_status=getattr(chunk, "legal_status", None),
         )
 
     # ------------------------------------------------------------------
@@ -353,6 +356,10 @@ class ContextBuilder:
             legal_sectors=first.legal_sectors,
             issuing_authority=first.issuing_authority,
             issuance_date=first.issuance_date,
+
+            effective_date=first.effective_date,
+            expiry_date=first.expiry_date,
+            legal_status=first.legal_status,
 
             url=first.url,
             signers=first.signers,

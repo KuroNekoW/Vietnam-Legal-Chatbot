@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from vn_legal_rag.generation import LegalAnswer
 
@@ -10,6 +10,22 @@ class ChatRequest(BaseModel):
         min_length=1,
         max_length=5000,
     )
+    metadata_filters: dict[str, str | list[str]] | None = None
+
+    @field_validator("metadata_filters")
+    @classmethod
+    def validate_metadata_filters(cls, value):
+        if value is None:
+            return value
+        allowed = {"legal_type", "legal_sectors", "legal_status"}
+        unknown = set(value) - allowed
+        if unknown:
+            raise ValueError(f"Unsupported metadata filters: {sorted(unknown)}")
+        for key, item in value.items():
+            values = item if isinstance(item, list) else [item]
+            if not values or any(not isinstance(entry, str) or not entry.strip() for entry in values):
+                raise ValueError(f"Metadata filter '{key}' must contain non-empty strings")
+        return value
 
 
 class ChatResponse(BaseModel):
@@ -33,6 +49,9 @@ class ChunkDetailResponse(BaseModel):
     legal_sectors: str | None = None
     issuing_authority: str | None = None
     issuance_date: str | None = None
+    effective_date: str | None = None
+    expiry_date: str | None = None
+    legal_status: str | None = None
     article: str | None = None
     clause: str | None = None
     point: str | None = None

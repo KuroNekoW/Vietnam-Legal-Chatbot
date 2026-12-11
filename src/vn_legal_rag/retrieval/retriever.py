@@ -52,6 +52,9 @@ class RetrievedChunk:
     text: str
 
     rerank_score: float | None = None
+    effective_date: str | None = None
+    expiry_date: str | None = None
+    legal_status: str | None = None
 
 
 class Retriever:
@@ -106,6 +109,7 @@ class Retriever:
         top_k: int = 10,
         candidate_k: int | None = None,
         normalized_query=None,
+        metadata_filters: dict | None = None,
     ) -> list[RetrievedChunk]:
 
         query = query.strip()
@@ -287,6 +291,7 @@ class Retriever:
         # ------------------------------------------------------
 
         candidate_map = {}
+        rrf_k = 60
 
         for search_query, source_query in retrieval_queries:
 
@@ -304,12 +309,16 @@ class Retriever:
             # Qdrant
             #
 
+            search_options = {}
+            if metadata_filters:
+                search_options["metadata_filters"] = metadata_filters
             results = self.vector_store.search(
                 query_vector=query_vector,
                 limit=candidate_k,
+                **search_options,
             )
 
-            for result in results:
+            for rank, result in enumerate(results, start=1):
 
                 payload = (
                     result.payload
@@ -323,39 +332,36 @@ class Retriever:
                 if chunk_id is None:
                     continue
 
-                score = float(
-                    result.score
-                )
-
                 existing = candidate_map.get(
                     chunk_id
                 )
+                if existing is None:
+                    existing = {"score": 0.0, "source_query": source_query,
+                                "search_query": search_query}
+                    candidate_map[chunk_id] = existing
+                existing["score"] += 1.0 / (rrf_k + rank)
 
-                #
-                # Cùng một chunk có thể được tìm thấy
-                # bởi original + normalized + enriched.
-                #
-                # Giữ score cao nhất.
-                #
-
-                if (
-                    existing is None
-                    or score > existing["score"]
-                ):
-
-                    candidate_map[chunk_id] = {
-
-                        "score": score,
-
-                        "source_query": (
-                            source_query
-                        ),
-
-                        "search_query": (
-                            search_query
-                        ),
-
-                    }
+        # Lexical BM25 complements semantic results, particularly for
+        # document numbers, article numbers, and exact legal phrases.
+        bm25_query = " ".join(dict.fromkeys(
+            [query] + ([normalized.normalized_query] if normalized is not None else [])
+        ))
+        bm25_search = getattr(self.chunk_store, "search_bm25", None)
+        bm25_results = (
+            bm25_search(bm25_query, limit=candidate_k, metadata_filters=metadata_filters)
+            if callable(bm25_search)
+            else []
+        )
+        for rank, (chunk_id, _bm25_score) in enumerate(bm25_results, start=1):
+            existing = candidate_map.get(chunk_id)
+            if existing is None:
+                candidate_map[chunk_id] = {
+                    "score": 1.0 / (rrf_k + rank),
+                    "source_query": "bm25",
+                    "search_query": bm25_query,
+                }
+            else:
+                existing["score"] += 1.0 / (rrf_k + rank)
 
         if not candidate_map:
             return []
@@ -377,6 +383,27 @@ class Retriever:
         candidates = candidates[
             :candidate_k
         ]
+
+        # Expand top-ranked evidence with nearby chunks from the same article.
+        expanded_ids = {chunk_id for chunk_id, _ in candidates}
+        for chunk_id, _ in candidates[: min(5, len(candidates))]:
+            get_adjacent = getattr(self.chunk_store, "get_adjacent", None)
+            adjacent_chunks = (
+                get_adjacent(chunk_id, metadata_filters=metadata_filters)
+                if callable(get_adjacent)
+                else []
+            )
+            for adjacent in adjacent_chunks:
+                adjacent_id = adjacent["chunk_id"]
+                if adjacent_id not in expanded_ids:
+                    candidate_map[adjacent_id] = {
+                        "score": candidate_map[chunk_id]["score"] * 0.75,
+                        "source_query": "context_expansion",
+                        "search_query": query,
+                    }
+                    expanded_ids.add(adjacent_id)
+        candidates = sorted(candidate_map.items(), key=lambda item: item[1]["score"], reverse=True)
+        candidates = candidates[:candidate_k]
 
         # ------------------------------------------------------
         # ChunkStore lookup
@@ -480,6 +507,10 @@ class Retriever:
                     issuance_date=record[
                         "issuance_date"
                     ],
+
+                    effective_date=record.get("effective_date"),
+                    expiry_date=record.get("expiry_date"),
+                    legal_status=record.get("legal_status"),
 
                     url=record[
                         "url"

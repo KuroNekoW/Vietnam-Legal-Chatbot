@@ -89,9 +89,23 @@ class AnswerGenerator:
             temperature=self.temperature,
         )
 
-        answer = self._validate_response(
-            raw_response
-        )
+        try:
+            answer = self._validate_response(raw_response)
+        except (ValueError, TypeError):
+            repair_prompt = (
+                "Sửa đầu ra sau thành JSON hợp lệ đúng schema. Giữ nguyên nội dung có căn cứ, "
+                "không thêm thông tin pháp luật. Chỉ trả JSON.\n\n"
+                f"Schema: {json.dumps(response_schema, ensure_ascii=False)}\n"
+                f"Đầu ra lỗi: {raw_response}"
+            )
+            repaired = self.llm.generate(
+                prompt=repair_prompt,
+                system_prompt=system_prompt,
+                response_schema=response_schema,
+                max_tokens=self.max_tokens,
+                temperature=0.0,
+            )
+            answer = self._validate_response(repaired)
 
         return self._verify_citations(
             answer=answer,

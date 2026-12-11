@@ -4,7 +4,7 @@ import json
 
 from vn_legal_rag.llm import LocalLLM
 
-from .prompt import build_normalization_prompt
+from .prompt import SYSTEM_PROMPT, build_normalization_prompt
 from .schema import NormalizedQuery
 
 
@@ -52,6 +52,7 @@ class QueryNormalizer:
 
         response = self.llm.generate(
             prompt=prompt,
+            system_prompt=SYSTEM_PROMPT,
             response_schema=schema,
             temperature=0.0,
             max_tokens=512,

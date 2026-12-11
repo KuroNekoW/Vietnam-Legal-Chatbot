@@ -59,6 +59,7 @@ class ChunkStore:
             )
 
             self._create_table()
+            self._create_search_index()
 
     # ==========================================================
     # Database
@@ -96,6 +97,9 @@ class ChunkStore:
 
                 issuing_authority TEXT,
                 issuance_date TEXT,
+                effective_date TEXT,
+                expiry_date TEXT,
+                legal_status TEXT,
 
                 url TEXT,
                 signers TEXT,
@@ -106,6 +110,113 @@ class ChunkStore:
         )
 
         self.connection.commit()
+
+        existing = {
+            row[1] for row in self.connection.execute("PRAGMA table_info(chunks)")
+        }
+        for name in ("effective_date", "expiry_date", "legal_status"):
+            if name not in existing:
+                self.connection.execute(f"ALTER TABLE chunks ADD COLUMN {name} TEXT")
+        self.connection.commit()
+
+    def _create_search_index(self):
+        """Create a SQLite FTS5 index for BM25 lexical retrieval."""
+        try:
+            self.connection.execute(
+                "CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5("
+                "chunk_id UNINDEXED, title, article, text, tokenize='unicode61')"
+            )
+            self.connection.execute(
+                """CREATE TRIGGER IF NOT EXISTS chunks_fts_insert AFTER INSERT ON chunks BEGIN
+                    INSERT INTO chunks_fts(chunk_id, title, article, text)
+                    VALUES (new.chunk_id, coalesce(new.title, ''), coalesce(new.article, ''), coalesce(new.text, ''));
+                END"""
+            )
+            self.connection.execute(
+                """CREATE TRIGGER IF NOT EXISTS chunks_fts_delete AFTER DELETE ON chunks BEGIN
+                    DELETE FROM chunks_fts WHERE chunk_id = old.chunk_id;
+                END"""
+            )
+            count = self.connection.execute("SELECT COUNT(*) FROM chunks_fts").fetchone()[0]
+            if count == 0:
+                self.connection.execute(
+                    "INSERT INTO chunks_fts(chunk_id, title, article, text) "
+                    "SELECT chunk_id, coalesce(title, ''), coalesce(article, ''), coalesce(text, '') FROM chunks"
+                )
+            self.connection.commit()
+        except sqlite3.OperationalError as exc:
+            if "fts5" not in str(exc).lower():
+                raise
+            self.connection.execute("CREATE TABLE IF NOT EXISTS chunks_fts_unavailable (marker INTEGER)")
+
+    def search_bm25(
+        self, query: str, limit: int = 30, metadata_filters: dict | None = None
+    ) -> list[tuple[str, float]]:
+        """Return chunk IDs ranked by SQLite FTS5 BM25."""
+        import re
+        terms = re.findall(r"[\wÀ-ỹ]+", query, flags=re.UNICODE)
+        if not terms or limit <= 0:
+            return []
+        match = " OR ".join('"' + term.replace('"', '""') + '"' for term in terms)
+        allowed_filters = {"legal_type", "legal_sectors", "legal_status"}
+        filters = metadata_filters or {}
+        unknown = set(filters) - allowed_filters
+        if unknown:
+            raise ValueError(f"Unsupported BM25 metadata filters: {sorted(unknown)}")
+        where = ["chunks_fts MATCH ?"]
+        params: list[object] = [match]
+        for field, value in filters.items():
+            values = value if isinstance(value, (list, tuple, set)) else [value]
+            values = [str(item).strip() for item in values if str(item).strip()]
+            if values:
+                where.append(f"chunks.{field} IN ({','.join('?' for _ in values)})")
+                params.extend(values)
+        params.append(limit)
+        with self._lock:
+            try:
+                rows = self.connection.execute(
+                    "SELECT chunks_fts.chunk_id, bm25(chunks_fts, 0.0, 1.0, 2.0, 1.0) AS rank "
+                    "FROM chunks_fts JOIN chunks ON chunks.chunk_id = chunks_fts.chunk_id WHERE "
+                    + " AND ".join(where) + " ORDER BY rank LIMIT ?",
+                    params,
+                ).fetchall()
+            except sqlite3.OperationalError:
+                return []
+        return [(row[0], float(row[1])) for row in rows]
+
+    def get_adjacent(self, chunk_id: str, metadata_filters: dict | None = None) -> list[dict]:
+        """Fetch nearby chunks in the same document and article."""
+        with self._lock:
+            row = self.connection.execute(
+                "SELECT document_id, article_no, chunk_index FROM chunks WHERE chunk_id = ?",
+                (chunk_id,),
+            ).fetchone()
+            if not row:
+                return []
+            document_id, article_no, chunk_index = row
+            filters = metadata_filters or {}
+            allowed = {"legal_type", "legal_sectors", "legal_status"}
+            unknown = set(filters) - allowed
+            if unknown:
+                raise ValueError(f"Unsupported adjacent metadata filters: {sorted(unknown)}")
+            clauses = [
+                "document_id = ?", "article_no IS ?",
+                "chunk_index BETWEEN ? AND ?", "chunk_id != ?",
+            ]
+            params: list[object] = [document_id, article_no,
+                                    max(0, (chunk_index or 0) - 1),
+                                    (chunk_index or 0) + 1, chunk_id]
+            for field, value in filters.items():
+                values = value if isinstance(value, (list, tuple, set)) else [value]
+                values = [str(item).strip() for item in values if str(item).strip()]
+                if values:
+                    clauses.append(f"{field} IN ({','.join('?' for _ in values)})")
+                    params.extend(values)
+            rows = self.connection.execute(
+                "SELECT chunk_id FROM chunks WHERE " + " AND ".join(clauses)
+                + " ORDER BY chunk_index LIMIT 8", params,
+            ).fetchall()
+        return list(self.get_many(item[0] for item in rows).values())
 
     # ==========================================================
     # Build database
@@ -230,6 +341,9 @@ class ChunkStore:
 
                 chunk.get("issuing_authority"),
                 chunk.get("issuance_date"),
+                chunk.get("effective_date"),
+                chunk.get("expiry_date"),
+                chunk.get("legal_status"),
 
                 chunk.get("url"),
                 chunk.get("signers"),
@@ -241,6 +355,13 @@ class ChunkStore:
         ]
 
         with self._lock:
+            try:
+                self.connection.executemany(
+                    "DELETE FROM chunks_fts WHERE chunk_id = ?",
+                    [(row[0],) for row in rows],
+                )
+            except sqlite3.OperationalError:
+                pass
             self.connection.executemany(
                 """
                 INSERT OR REPLACE INTO chunks (
@@ -270,6 +391,9 @@ class ChunkStore:
 
                     issuing_authority,
                     issuance_date,
+                    effective_date,
+                    expiry_date,
+                    legal_status,
 
                     url,
                     signers,
@@ -280,7 +404,8 @@ class ChunkStore:
 
                 VALUES (
                     ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                    ?, ?, ?
                 )
                 """,
                 rows,
@@ -326,6 +451,9 @@ class ChunkStore:
 
                     issuing_authority,
                     issuance_date,
+                    effective_date,
+                    expiry_date,
+                    legal_status,
 
                     url,
                     signers,
@@ -370,6 +498,9 @@ class ChunkStore:
 
             "issuing_authority",
             "issuance_date",
+            "effective_date",
+            "expiry_date",
+            "legal_status",
 
             "url",
             "signers",
@@ -424,6 +555,9 @@ class ChunkStore:
 
             "issuing_authority",
             "issuance_date",
+            "effective_date",
+            "expiry_date",
+            "legal_status",
 
             "url",
             "signers",
@@ -475,6 +609,9 @@ class ChunkStore:
 
                         issuing_authority,
                         issuance_date,
+                        effective_date,
+                        expiry_date,
+                        legal_status,
 
                         url,
                         signers,

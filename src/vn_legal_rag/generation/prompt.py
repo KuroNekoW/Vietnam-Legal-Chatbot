@@ -59,6 +59,10 @@ QUY TẮC BẮT BUỘC:
 11. Câu trả lời phải bằng tiếng Việt.
 
 12. Ưu tiên câu trả lời rõ ràng, trực tiếp và ngắn gọn.
+13. Trường reasoning chỉ tóm tắt căn cứ pháp lý và điều kiện áp dụng trong CONTEXT; không trình bày suy luận nội bộ dài dòng.
+
+Ví dụ định dạng khi đủ căn cứ: {"reasoning":"Context nêu điều kiện A và ngoại lệ B.","answer":"...","citations":[],"insufficient_evidence":false,"note":null}
+Ví dụ khi thiếu căn cứ: {"reasoning":"Context không nêu thời hạn được hỏi.","answer":"Chưa đủ thông tin...","citations":[],"insufficient_evidence":true,"note":"..."}
 """
 
 
@@ -86,6 +90,7 @@ YÊU CẦU:
 - citations chỉ được trích từ những văn bản/Điều/Khoản/Điểm xuất hiện
   trong CONTEXT.
 - Không tạo thông tin pháp luật mới.
+- reasoning chỉ ghi căn cứ và điều kiện ngắn gọn dựa trên CONTEXT.
 
 Trả về JSON đúng theo schema được cung cấp.
 """

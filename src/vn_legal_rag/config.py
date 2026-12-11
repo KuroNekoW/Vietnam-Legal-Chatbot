@@ -113,6 +113,10 @@ RETRIEVAL_TOP_K = 30
 
 RERANK_TOP_K = 10
 
+# E5 model input includes legal hierarchy, so reserve room for those prefixes.
+CHUNK_MAX_TOKENS = 450
+CHUNK_TOKEN_OVERLAP = 50
+
 # ============================================================
 # Context Selection
 # ============================================================

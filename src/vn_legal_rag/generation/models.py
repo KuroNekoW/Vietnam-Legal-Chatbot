@@ -56,6 +56,11 @@ class LegalAnswer(BaseModel):
         extra="forbid",
     )
 
+    reasoning: str | None = Field(
+        default=None,
+        description="Tóm tắt ngắn gọn căn cứ và các điều kiện cần đối chiếu; không nêu suy luận ngoài context.",
+    )
+
     answer: str = Field(
         min_length=1,
         description=(

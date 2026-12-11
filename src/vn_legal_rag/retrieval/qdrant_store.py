@@ -8,6 +8,10 @@ import numpy as np
 from qdrant_client import QdrantClient
 from qdrant_client.http.models import (
     Distance,
+    FieldCondition,
+    Filter,
+    MatchAny,
+    MatchValue,
     OptimizersConfigDiff,
     PointStruct,
     VectorParams,
@@ -296,6 +300,9 @@ class QdrantStore:
                         "issuance_date": (
                             chunk.issuance_date
                         ),
+                        "effective_date": getattr(chunk, "effective_date", None),
+                        "expiry_date": getattr(chunk, "expiry_date", None),
+                        "legal_status": getattr(chunk, "legal_status", None),
                     },
                 )
             )
@@ -341,6 +348,7 @@ class QdrantStore:
         self,
         query_vector,
         limit: int = 10,
+        metadata_filters: dict | None = None,
     ):
         """
         Semantic vector search.
@@ -352,6 +360,23 @@ class QdrantStore:
 
         if limit <= 0:
             return []
+
+        query_filter = None
+        if metadata_filters:
+            allowed = {"legal_type", "legal_sectors", "legal_status"}
+            unknown = set(metadata_filters) - allowed
+            if unknown:
+                raise ValueError(f"Unsupported Qdrant metadata filters: {sorted(unknown)}")
+            conditions = []
+            for field, value in metadata_filters.items():
+                values = value if isinstance(value, (list, tuple, set)) else [value]
+                values = [str(item).strip() for item in values if str(item).strip()]
+                if len(values) == 1:
+                    conditions.append(FieldCondition(key=field, match=MatchValue(value=values[0])))
+                elif values:
+                    conditions.append(FieldCondition(key=field, match=MatchAny(any=values)))
+            if conditions:
+                query_filter = Filter(must=conditions)
 
         result = self.client.query_points(
 
@@ -374,6 +399,7 @@ class QdrantStore:
             #
 
             with_vectors=False,
+            query_filter=query_filter,
         )
 
         return result.points

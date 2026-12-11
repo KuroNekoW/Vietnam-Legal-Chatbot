@@ -25,6 +25,10 @@ class LegalDocument(BaseModel):
 
     issuance_date: str = Field(default="")
 
+    effective_date: str | None = None
+    expiry_date: str | None = None
+    legal_status: str | None = None
+
     signers: str = Field(default="")
 
     content: str = Field(default="")

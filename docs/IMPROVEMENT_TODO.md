@@ -78,21 +78,21 @@ Tài liệu này đối chiếu toàn bộ nội dung từ 7 bộ slide trong `d
 
 ### P1 — Nâng Cấp RAG 2.0 & Prompt Engineering (Theo Buổi 3 & Buổi 4)
 
-- [ ] **P1.1 — Triển khai Hybrid Search (Dense + BM25/Sparse) với RRF**
+- [x] **P1.1 — Triển khai Hybrid Search (Dense + BM25/Sparse) với RRF**
   - *File*: `src/vn_legal_rag/retrieval/` (module mới `bm25_store.py` hoặc Qdrant Sparse Vector), `retriever.py`, `scripts/build_index.py`
   - *Việc cần làm*: Kết hợp tìm kiếm ngữ nghĩa E5 hiện tại với tìm kiếm từ khóa BM25 (hoặc Qdrant sparse/full-text index trên `text + title + article`) rồi hợp nhất bằng **Reciprocal Rank Fusion (RRF)** thay vì chỉ `max(score)` giữa 3 biến thể vector query. Đặc biệt hữu ích cho số hiệu văn bản (`145/2020/NĐ-CP`), tên Điều (`Điều 36`), mức phạt cụ thể.
   - *Liên kết Slide*: Buổi 1 (Slide 27), Buổi 3 (Slide 25, 34, 36).
 
-- [ ] **P1.2 — Context Expansion (Mở rộng các Khoản/Điểm liền kề trong cùng Điều)**
+- [x] **P1.2 — Context Expansion (Mở rộng các Khoản/Điểm liền kề trong cùng Điều)**
   - *File*: `src/vn_legal_rag/retrieval/chunk_store.py`, `src/vn_legal_rag/context/builder.py` (hoặc module `context/expander.py`)
   - *Việc cần làm*: Truy vấn các chunk liền kề (`chunk_index - 1`, `chunk_index + 1` hoặc cùng `document_id + article_no`) từ SQLite `ChunkStore` cho các chunk top đầu để không bỏ sót điều kiện ngoại lệ/khoản tham chiếu. (Có trong Roadmap `README.md`).
 
-- [ ] **P1.3 — Chuẩn hóa Chunking theo Token thay vì chỉ Ký tự**
+- [x] **P1.3 — Chuẩn hóa Chunking theo Token thay vì chỉ Ký tự**
   - *File*: `src/vn_legal_rag/chunking/length_splitter.py`
   - *Việc cần làm*: Đếm độ dài theo tokenizer của `intfloat/multilingual-e5-base` (tối đa ~400–450 tokens nội dung để chừa chỗ cho `article + clause + point` nằm gọn trong ngưỡng 512 tokens).
   - *Liên kết Slide*: Buổi 3 (Slide 18).
 
-- [ ] **P1.4 — Nâng cấp Prompting: Thread-of-Thought (ThoT) / Reasoning Field & Few-shot Exemplars**
+- [x] **P1.4 — Nâng cấp Prompting: Thread-of-Thought (ThoT) / Reasoning Field & Few-shot Exemplars**
   - *File*: `src/vn_legal_rag/generation/models.py`, `src/vn_legal_rag/generation/prompt.py`, `src/vn_legal_rag/llm/llama_cpp.py`, `src/vn_legal_rag/query/normalizer.py`
   - *Việc cần làm*:
     1. Thử nghiệm thêm trường `reasoning: str | None` (đặt **trước** `answer` trong schema `LegalAnswer`, theo kỹ thuật ThoT/CoT cho ngữ cảnh nhiều điều khoản) để đánh giá mức cải thiện trên câu hỏi nhiều điều kiện/ngoại lệ.
@@ -101,7 +101,7 @@ Tài liệu này đối chiếu toàn bộ nội dung từ 7 bộ slide trong `d
     4. Thêm cơ chế retry/repair JSON khi `LocalLLM` sinh JSON bị cắt hoặc sai schema.
   - *Liên kết Slide*: Buổi 4 (Slide 16–20, 26), Buổi 6 (Slide 21).
 
-- [ ] **P1.5 — Bổ sung Metadata Hiệu Lực Pháp Lý & Bộ Lọc Metadata trước Retrieval**
+- [x] **P1.5 — Bổ sung Metadata Hiệu Lực Pháp Lý & Bộ Lọc Metadata trước Retrieval**
   - *File*: `src/vn_legal_rag/models/`, `src/vn_legal_rag/retrieval/qdrant_store.py`, `src/vn_legal_rag/context/selector.py`
   - *Việc cần làm*: Bổ sung/trích xuất `effective_date`, `expiry_date`, `legal_status` (còn hiệu lực / hết hiệu lực / được hợp nhất) nếu có trong dataset hoặc parser; hỗ trợ **Metadata Pre-filtering** trên Qdrant theo `legal_type` / `legal_sectors` / trạng thái hiệu lực.
   - *Liên kết Slide*: Buổi 1 (Slide 27), Buổi 3 (Slide 34), Buổi 7 (Slide 24).

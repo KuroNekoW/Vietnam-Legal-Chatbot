@@ -60,6 +60,7 @@ def chat(request: ChatRequest):
             query=query,
             retrieval_top_k=RETRIEVAL_TOP_K,
             rerank_top_k=RERANK_TOP_K,
+            metadata_filters=request.metadata_filters,
         )
 
         return ChatResponse(

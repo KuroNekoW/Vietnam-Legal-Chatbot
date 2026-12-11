@@ -62,6 +62,18 @@ class DatasetProcessor:
                     meta.get("issuance_date")
                 ),
 
+                effective_date=DatasetProcessor._safe_str(
+                    meta.get("effective_date")
+                ) or None,
+
+                expiry_date=DatasetProcessor._safe_str(
+                    meta.get("expiry_date")
+                ) or None,
+
+                legal_status=DatasetProcessor._safe_str(
+                    meta.get("legal_status")
+                ) or None,
+
                 signers=DatasetProcessor._safe_str(
                     meta.get("signers")
                 ),

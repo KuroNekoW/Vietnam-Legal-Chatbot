@@ -22,7 +22,7 @@
 ### Giai đoạn 1 — Thu thập & Tiền xử lý dữ liệu
 - [x] Ingestion & làm sạch văn bản luật (`src/vn_legal_rag/ingestion/`, `src/vn_legal_rag/preprocessing/`)
 - [x] Lọc loại văn bản cho phép (`DocumentFilter`: Hiến pháp, Luật, Văn bản hợp nhất, Pháp lệnh, Nghị định)
-- [x] Chunking phân cấp theo cấu trúc luật (`LegalSplitter` → `ClauseSplitter` → `PointSplitter` → `LengthSplitter` với `chunk_size=1000`, `overlap=200`) và sinh `chunk_id` deterministic
+- [x] Chunking phân cấp theo cấu trúc luật (`LegalSplitter` → `ClauseSplitter` → `PointSplitter` → `LengthSplitter` theo tokenizer E5, tối đa 400–450 token nội dung) và sinh `chunk_id` deterministic
 - [x] Xuất dữ liệu và xây dựng SQLite `ChunkStore` (`scripts/export_chunks.py`, `scripts/build_chunk_store.py`)
 - [x] Contextual embedding & lập chỉ mục lên Qdrant (`IndexBuilder.build_embedding_text`, `scripts/build_index.py`)
 
@@ -62,13 +62,35 @@
 - [x] **P0.5:** Xóa placeholder `"Goi y gi gio :(("` ở `frontend/components/Chat.tsx` và bổ sung API (`GET /api/chunks/{chunk_id}`) + UI xem văn bản gốc trên `CitationCard.tsx`.
 
 ### Tính năng chưa hoàn thiện / Mở rộng (P1 – P3)
-- [ ] **P1 — RAG 2.0 & Prompting:** Hybrid Search (Dense + BM25 + RRF), Context Expansion các khoản liền kề trong cùng Điều, chunking theo token (<= 512 tokens), cải tiến prompt (ThoT/reasoning, few-shot, KV-cache prefix stability, JSON retry), metadata hiệu lực văn bản (`effective_date`, `legal_status`).
+- [x] **P1 — RAG 2.0 & Prompting:** Hoàn thành P1.1–P1.5: Hybrid Search BM25 + RRF, Context Expansion, chunking theo tokenizer E5 với trần 512 token cho embedding input, prompt retry/reasoning, và metadata hiệu lực cùng Qdrant pre-filter.
 - [ ] **P2 — Evaluation & Guardrails:** Viết code đánh giá trong `src/vn_legal_rag/evaluation/` (đang trống), mở rộng `retrieval_eval.jsonl` lên 50–100 câu, bổ sung Guardrails (PII, prompt injection, out-of-domain, rate limiting) và SSE streaming.
 - [ ] **P3 — Stateful & Agentic RAG:** Session Store đa lượt + History Compaction, Adaptive/Corrective RAG + Query Decomposition, Long-term User Memory / Temporal Legal Knowledge Graph.
 
 ---
 
 ## 4. Lịch Sử Chỉnh Sửa (Changelog)
+
+### [2026-12-11 23:52] — Hoàn tất P1.3 và P1.5
+- **Yêu cầu / Mục tiêu:** Hoàn thiện hai hạng mục P1 còn thiếu sau lượt triển khai trước.
+- **Đã thực hiện:**
+  - P1.3: Dùng tokenizer chính xác của `intfloat/multilingual-e5-base`, tính token tiền tố Điều/Khoản/Điểm và giới hạn toàn bộ chuỗi `passage:` tối đa 512 token; dừng rõ ràng nếu thiếu tokenizer thay vì dùng bộ đếm ước lượng.
+  - P1.5: Đọc metadata hiệu lực nếu dataset nguồn cung cấp; truyền `effective_date`, `expiry_date`, `legal_status` qua model/chunk, SQLite, Qdrant payload và context. Hỗ trợ lọc `legal_type`, `legal_sectors`, `legal_status` tại API, Qdrant Dense search và SQLite BM25/context expansion.
+  - Đánh dấu P1.1–P1.5 hoàn thành trong backlog.
+- **Files bị ảnh hưởng:** `src/vn_legal_rag/chunking/length_splitter.py`, `src/vn_legal_rag/ingestion/processor.py`, `src/vn_legal_rag/preprocessing/metadata.py`, `src/vn_legal_rag/retrieval/chunk_store.py`, `qdrant_store.py`, `retriever.py`, `src/vn_legal_rag/pipeline.py`, `src/vn_legal_rag/context/models.py`, `context/builder.py`, `src/api/schemas.py`, `src/api/main.py`, `docs/IMPROVEMENT_TODO.md`, `docs/PROJECT_STATUS.md`.
+- **Kiểm thử / Xác minh:** `python -m compileall -q src/vn_legal_rag src/api scripts/export_chunks.py` và `git diff --check` chạy thành công. Chưa chạy unit/integration tests hoặc dịch vụ Qdrant thật.
+- **Việc còn lại / Ghi chú:** Cần chạy lại xuất chunk, build SQLite và lập chỉ mục Qdrant để dữ liệu hiện có nhận metadata mới. Dataset không có trường ngày/trạng thái thì hệ thống để giá trị trống; không tự suy đoán hiệu lực pháp luật.
+
+### [2026-12-11 23:31] — Triển khai các hạng mục P1 có thể tích hợp an toàn
+- **Yêu cầu / Mục tiêu:** Thực hiện backlog P1.1–P1.5 trong `docs/IMPROVEMENT_TODO.md`.
+- **Đã thực hiện:**
+  - P1.1: Tạo chỉ mục SQLite FTS5 trên tiêu đề, Điều và nội dung; kết hợp Dense và BM25 bằng RRF.
+  - P1.2: Mở rộng tối đa 5 chunk đầu với chunk gần kề cùng văn bản/Điều trước khi giới hạn danh sách ứng viên.
+  - P1.4: Thêm trường reasoning ngắn gọn, exemplars trong prompt, truyền system prompt ổn định cho QueryNormalizer và thử sửa JSON một lần khi đầu ra sai schema.
+  - P1.3: Bổ sung chế độ chia theo token, ưu tiên tokenizer E5 đã có trong cache; fallback dùng token span từ từ/ký hiệu. Đã cấu hình export mục tiêu 450 tokens và overlap 50.
+  - P1.5: Bổ sung các trường metadata tùy chọn vào mô hình văn bản và payload Qdrant. Trích xuất metadata từ nguồn dữ liệu và pre-filter trước retrieval chưa hoàn thiện.
+- **Files bị ảnh hưởng:** `src/vn_legal_rag/retrieval/chunk_store.py`, `retriever.py`, `qdrant_store.py`, `src/vn_legal_rag/chunking/length_splitter.py`, `config.py`, `scripts/export_chunks.py`, `src/vn_legal_rag/generation/models.py`, `prompt.py`, `generator.py`, `query/normalizer.py`, `models/document.py`, `models/chunk.py`, `chunking/legal_splitter.py`, `docs/IMPROVEMENT_TODO.md`, `docs/PROJECT_STATUS.md`.
+- **Kiểm thử / Xác minh:** `python -m compileall -q src/vn_legal_rag scripts/export_chunks.py` và `git diff --check` chạy thành công. Chưa chạy unit/integration tests hoặc kiểm chứng trên Qdrant và dữ liệu thực.
+- **Việc còn lại / Ghi chú:** P1.3 cần kiểm chứng bằng tokenizer E5 thực tế (tokenizer chưa cache sẽ dùng bộ đếm fallback); P1.5 còn trích xuất/truyền metadata đầy đủ và pre-filter Qdrant. Vì vậy P1 tổng thể vẫn chưa hoàn tất.
 
 ### [2026-12-11 23:00] — Hoàn thiện, rà soát và kiểm thử toàn bộ hạng mục P0 (P0.1 – P0.5)
 - **Yêu cầu / Mục tiêu:** Thực hiện và kiểm chứng toàn bộ backlog ưu tiên `P0` (`P0.1`–`P0.5`) trong `docs/IMPROVEMENT_TODO.md`.

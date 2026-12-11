@@ -51,6 +51,10 @@ class Chunk(BaseModel):
     issuing_authority: str
     issuance_date: str
 
+    effective_date: str | None = None
+    expiry_date: str | None = None
+    legal_status: str | None = None
+
     url: str | None = None
     signers: str | None = None
 

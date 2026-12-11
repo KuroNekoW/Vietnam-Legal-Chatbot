@@ -78,6 +78,7 @@ class LegalRAGPipeline:
         *,
         retrieval_top_k: int = 30,
         rerank_top_k: int = 10,
+        metadata_filters: dict | None = None,
     ) -> RAGPipelineResult:
         """
         Run the complete RAG pipeline.
@@ -114,15 +115,23 @@ class LegalRAGPipeline:
         # ============================================================
 
         if normalized_obj is not None:
+            retrieval_options = {}
+            if metadata_filters:
+                retrieval_options["metadata_filters"] = metadata_filters
             retrieved = self.retriever.retrieve(
                 query=query,
                 top_k=retrieval_top_k,
                 normalized_query=normalized_obj,
+                **retrieval_options,
             )
         else:
+            retrieval_options = {}
+            if metadata_filters:
+                retrieval_options["metadata_filters"] = metadata_filters
             retrieved = self.retriever.retrieve(
                 query=query,
                 top_k=retrieval_top_k,
+                **retrieval_options,
             )
 
         if not retrieved:

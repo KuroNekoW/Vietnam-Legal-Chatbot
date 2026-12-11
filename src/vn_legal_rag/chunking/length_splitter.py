@@ -23,6 +23,7 @@ class LengthSplitter:
         self,
         chunk_size: int = 1000,
         overlap: int = 200,
+        max_tokens: int | None = None,
     ):
 
         if chunk_size <= 0:
@@ -39,9 +40,16 @@ class LengthSplitter:
             raise ValueError(
                 "overlap must be smaller than chunk_size"
             )
+        if max_tokens is not None and max_tokens <= 0:
+            raise ValueError("max_tokens must be > 0")
+        if max_tokens is not None and overlap >= max_tokens:
+            raise ValueError("token overlap must be smaller than max_tokens")
 
         self.chunk_size = chunk_size
         self.overlap = overlap
+        self.max_tokens = max_tokens
+        self._tokenizer = None
+        self._tokenizer_loaded = False
 
     # ======================================================
     # Public
@@ -53,6 +61,9 @@ class LengthSplitter:
     ):
 
         text = chunk.text
+        if self.max_tokens is not None:
+            yield from self._split_by_tokens(chunk, text)
+            return
 
         # ==================================================
         # Already short enough
@@ -156,6 +167,74 @@ class LengthSplitter:
                 end - self.overlap
             )
 
+            sub_index += 1
+
+    def _split_by_tokens(self, chunk, text: str):
+        """Split using the exact tokenizer configured for E5 embeddings."""
+        if not self._tokenizer_loaded:
+            try:
+                from transformers import AutoTokenizer
+                from vn_legal_rag.config import EMBEDDING_MODEL
+                self._tokenizer = AutoTokenizer.from_pretrained(
+                    EMBEDDING_MODEL
+                )
+            except (ImportError, OSError, RuntimeError) as exc:
+                raise RuntimeError(
+                    "Token-aware chunking requires the tokenizer for "
+                    f"{EMBEDDING_MODEL}. Install transformers and make the tokenizer available."
+                ) from exc
+            self._tokenizer_loaded = True
+        tokenizer = self._tokenizer
+        ids = tokenizer(text, add_special_tokens=False, return_offsets_mapping=True)
+        spans = [tuple(x) for x in ids["offset_mapping"] if x[1] > x[0]]
+        if not spans:
+            final = deepcopy(chunk)
+            final.sub_chunk_index = 0
+            final.chunk_id = self._generate_chunk_id(final)
+            yield final
+            return
+        prefix_parts = [
+            getattr(chunk, "article", None),
+            getattr(chunk, "clause", None),
+            getattr(chunk, "point", None),
+        ]
+        prefix = "\n".join(str(value).strip() for value in prefix_parts if value and str(value).strip())
+        prefix = f"passage: {prefix}\n" if prefix else "passage: "
+        prefix_tokens = len(tokenizer(prefix, add_special_tokens=True)["input_ids"])
+        body_limit = min(self.max_tokens, 512 - prefix_tokens)
+        if body_limit <= 0:
+            raise ValueError("Legal hierarchy metadata alone exceeds the E5 512-token input limit")
+
+        first = 0
+        sub_index = 0
+        while first < len(spans):
+            last = min(first + body_limit, len(spans))
+            start, end = spans[first][0], spans[last - 1][1]
+            contextual_text = "\n".join(
+                str(value).strip() for value in (*prefix_parts, text[start:end])
+                if value and str(value).strip()
+            )
+            while last > first and len(tokenizer(
+                f"passage: {contextual_text}", add_special_tokens=True
+            )["input_ids"]) > 512:
+                last -= 1
+                end = spans[last - 1][1]
+                contextual_text = "\n".join(
+                    str(value).strip() for value in (*prefix_parts, text[start:end])
+                    if value and str(value).strip()
+                )
+            if last == first:
+                raise ValueError("Could not fit a token span into the E5 512-token limit")
+            part = deepcopy(chunk)
+            part.text = text[start:end]
+            part.start_char = chunk.start_char + start
+            part.end_char = chunk.start_char + end
+            part.sub_chunk_index = sub_index
+            part.chunk_id = self._generate_chunk_id(part)
+            yield part
+            if last == len(spans):
+                break
+            first = max(first + 1, last - self.overlap)
             sub_index += 1
 
     # ======================================================

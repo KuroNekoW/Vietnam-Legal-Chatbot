@@ -10,6 +10,8 @@ from vn_legal_rag.chunking import (
 from vn_legal_rag.config import (
     LEGAL_DOCUMENT_FILE,
     CHUNK_FILE,
+    CHUNK_MAX_TOKENS,
+    CHUNK_TOKEN_OVERLAP,
 )
 
 from vn_legal_rag.utils import (
@@ -25,7 +27,8 @@ point_splitter = PointSplitter()
 
 length_splitter = LengthSplitter(
     chunk_size=1000,
-    overlap=200,
+    overlap=CHUNK_TOKEN_OVERLAP,
+    max_tokens=CHUNK_MAX_TOKENS,
 )
 
 

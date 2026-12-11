@@ -180,6 +180,10 @@ class LegalSplitter:
             issuing_authority=document.issuing_authority,
             issuance_date=document.issuance_date,
 
+            effective_date=getattr(document, "effective_date", None),
+            expiry_date=getattr(document, "expiry_date", None),
+            legal_status=getattr(document, "legal_status", None),
+
             url=document.url,
             signers=document.signers,
 
