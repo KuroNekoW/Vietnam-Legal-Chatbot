@@ -1,13 +1,17 @@
 from __future__ import annotations
 
+import json
+import re
 from typing import Any
 
-from vn_legal_rag.context.models import ContextResult
-from vn_legal_rag.generation.models import LegalAnswer
+from vn_legal_rag.context.models import ContextChunk, ContextResult
+from vn_legal_rag.generation.models import AnswerCitation, LegalAnswer
 from vn_legal_rag.generation.prompt import (
     build_system_prompt,
     build_user_prompt,
 )
+
+_CHUNK_ID_TAG_PATTERN = re.compile(r"\[chunk_id:\s*([^\]]+)\]")
 
 
 class AnswerGenerator:
@@ -17,7 +21,8 @@ class AnswerGenerator:
     Responsibilities:
         - build system/user prompts;
         - call LocalLLM;
-        - validate the returned JSON against LegalAnswer.
+        - validate the returned JSON against LegalAnswer;
+        - verify citations against the provided context.
 
     The generator does not perform retrieval or context selection.
     """
@@ -84,8 +89,14 @@ class AnswerGenerator:
             temperature=self.temperature,
         )
 
-        return self._validate_response(
+        answer = self._validate_response(
             raw_response
+        )
+
+        return self._verify_citations(
+            answer=answer,
+            context=context,
+            context_text=context_text,
         )
 
     @staticmethod
@@ -133,8 +144,6 @@ class AnswerGenerator:
             raw_response,
             str,
         ):
-            import json
-
             try:
                 data = json.loads(
                     raw_response
@@ -152,6 +161,191 @@ class AnswerGenerator:
             "Unsupported LLM response type: "
             f"{type(raw_response).__name__}"
         )
+
+    @classmethod
+    def _verify_citations(
+        cls,
+        *,
+        answer: LegalAnswer,
+        context: ContextResult | str,
+        context_text: str,
+    ) -> LegalAnswer:
+        """
+        Verify that citations point to evidence actually present in context
+        and ground citation metadata from ContextChunk when available.
+        """
+        if not answer.citations:
+            return answer
+
+        if isinstance(context, ContextResult):
+            chunks = list(context.iter_chunks())
+            chunk_map = {
+                chunk.chunk_id.strip(): chunk
+                for chunk in chunks
+                if chunk.chunk_id and chunk.chunk_id.strip()
+            }
+
+            verified: list[AnswerCitation] = []
+            seen_keys: set[tuple] = set()
+            dropped_count = 0
+
+            for citation in answer.citations:
+                cid = (
+                    citation.chunk_id.strip()
+                    if citation.chunk_id
+                    else ""
+                )
+                matched = chunk_map.get(cid) if cid else None
+
+                if matched is None and not cid:
+                    matched = cls._match_chunk_by_metadata(
+                        citation, chunks
+                    )
+
+                if matched is None:
+                    dropped_count += 1
+                    continue
+
+                grounded = AnswerCitation(
+                    chunk_id=matched.chunk_id,
+                    document_id=matched.document_id,
+                    title=(
+                        matched.title.strip()
+                        if matched.title and matched.title.strip()
+                        else citation.title
+                    ),
+                    article=matched.article,
+                    clause=matched.clause,
+                    point=matched.point,
+                    issuance_date=matched.issuance_date,
+                )
+
+                dedup_key = (
+                    grounded.chunk_id,
+                    grounded.document_id,
+                    grounded.article,
+                    grounded.clause,
+                    grounded.point,
+                )
+                if dedup_key not in seen_keys:
+                    seen_keys.add(dedup_key)
+                    verified.append(grounded)
+
+            return answer.model_copy(
+                update={
+                    "citations": verified,
+                    "note": cls._append_drop_warning(
+                        answer.note, dropped_count
+                    ),
+                }
+            )
+
+        # Raw string context: verify chunk_id only if [chunk_id: ...] tags exist.
+        allowed_ids = {
+            match.strip()
+            for match in _CHUNK_ID_TAG_PATTERN.findall(context_text)
+            if match.strip()
+        }
+        if not allowed_ids:
+            return answer
+
+        verified_raw: list[AnswerCitation] = []
+        seen_raw_ids: set[str] = set()
+        dropped_count = 0
+
+        for citation in answer.citations:
+            cid = (
+                citation.chunk_id.strip()
+                if citation.chunk_id
+                else ""
+            )
+            if cid and cid in allowed_ids:
+                if cid not in seen_raw_ids:
+                    seen_raw_ids.add(cid)
+                    verified_raw.append(
+                        citation.model_copy(update={"chunk_id": cid})
+                    )
+            else:
+                dropped_count += 1
+
+        return answer.model_copy(
+            update={
+                "citations": verified_raw,
+                "note": cls._append_drop_warning(
+                    answer.note, dropped_count
+                ),
+            }
+        )
+
+    @staticmethod
+    def _append_drop_warning(
+        note: str | None,
+        dropped_count: int,
+    ) -> str | None:
+        if dropped_count <= 0:
+            return note
+
+        warning = (
+            f"Đã loại bỏ {dropped_count} trích dẫn không khớp "
+            f"với ngữ cảnh được cung cấp."
+        )
+        return (
+            f"{note.strip()} {warning}".strip()
+            if note and note.strip()
+            else warning
+        )
+
+    @staticmethod
+    def _match_chunk_by_metadata(
+        citation: AnswerCitation,
+        chunks: list[ContextChunk],
+    ) -> ContextChunk | None:
+        """
+        Deterministically match a chunk_id-less citation only when metadata
+        unambiguously identifies a single ContextChunk.
+        """
+        norm_title = (citation.title or "").strip().casefold()
+        norm_article = (citation.article or "").strip().casefold()
+        norm_clause = (citation.clause or "").strip().casefold()
+        norm_point = (citation.point or "").strip().casefold()
+
+        candidates: list[ContextChunk] = []
+        for chunk in chunks:
+            if (
+                citation.document_id is not None
+                and chunk.document_id != citation.document_id
+            ):
+                continue
+
+            chunk_title = (chunk.title or "").strip().casefold()
+            if (
+                citation.document_id is None
+                and norm_title
+                and chunk_title != norm_title
+            ):
+                continue
+
+            if norm_article:
+                chunk_article = (chunk.article or "").strip().casefold()
+                if not chunk_article.startswith(norm_article):
+                    continue
+
+            if norm_clause:
+                chunk_clause = (chunk.clause or "").strip().casefold()
+                if not chunk_clause.startswith(norm_clause):
+                    continue
+
+            if norm_point:
+                chunk_point = (chunk.point or "").strip().casefold()
+                if not chunk_point.startswith(norm_point):
+                    continue
+
+            candidates.append(chunk)
+
+        if len(candidates) == 1:
+            return candidates[0]
+
+        return None
 
 
 __all__ = [

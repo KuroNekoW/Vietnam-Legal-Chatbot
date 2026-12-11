@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 from vn_legal_rag.config import (
+    ANSWER_MAX_TOKENS,
     CHUNK_STORE_DB,
     LLM_MODEL_PATH,
     LLM_CONTEXT_SIZE,
@@ -12,6 +13,11 @@ from vn_legal_rag.config import (
     LLM_TEMPERATURE,
     QDRANT_COLLECTION,
     QDRANT_PATH,
+    RERANK_TOP_K,
+    RETRIEVAL_TOP_K,
+    SELECTOR_MAX_CHUNKS,
+    SELECTOR_MAX_CHUNKS_PER_DOCUMENT,
+    SELECTOR_MAX_DOCUMENTS,
 )
 
 from vn_legal_rag.context import (
@@ -142,15 +148,15 @@ def build_pipeline() -> LegalRAGPipeline:
 
     context_selector = ContextSelector(
         SelectorConfig(
-            max_documents=3,
-            max_chunks=6,
-            max_chunks_per_document=4,
+            max_documents=SELECTOR_MAX_DOCUMENTS,
+            max_chunks=SELECTOR_MAX_CHUNKS,
+            max_chunks_per_document=SELECTOR_MAX_CHUNKS_PER_DOCUMENT,
         )
     )
 
     answer_generator = AnswerGenerator(
         llm=llm,
-        max_tokens=LLM_MAX_TOKENS,
+        max_tokens=ANSWER_MAX_TOKENS,
         temperature=LLM_TEMPERATURE,
     )
 
@@ -296,8 +302,8 @@ def main() -> None:
 
     result = pipeline.run(
         query,
-        retrieval_top_k=30,
-        rerank_top_k=10,
+        retrieval_top_k=RETRIEVAL_TOP_K,
+        rerank_top_k=RERANK_TOP_K,
     )
 
     print_result(result)

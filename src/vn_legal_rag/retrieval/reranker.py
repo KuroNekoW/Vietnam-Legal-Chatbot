@@ -116,7 +116,7 @@ class Reranker:
             pairs = [
                 [
                     query,
-                    chunk.text,
+                    self.build_rerank_text(chunk),
                 ]
                 for chunk in batch
             ]
@@ -375,6 +375,29 @@ class Reranker:
             first,
             second,
         )
+
+    @staticmethod
+    def build_rerank_text(chunk) -> str:
+        """
+        Prepend document title and legal hierarchy to chunk text so short
+        clauses or points keep full context during cross-encoder scoring.
+        """
+        parts: list[str] = []
+
+        title = getattr(chunk, "title", None)
+        if title and str(title).strip():
+            parts.append(f"Văn bản: {str(title).strip()}")
+
+        for field_name in ("article", "clause", "point"):
+            value = getattr(chunk, field_name, None)
+            if value and str(value).strip():
+                parts.append(str(value).strip())
+
+        text = getattr(chunk, "text", "") or ""
+        if text.strip():
+            parts.append(text.strip())
+
+        return "\n".join(parts)
 
     # =========================================================
     # Text normalization

@@ -25,7 +25,10 @@ interface ChatHistoryItem {
 }
 
 const EXAMPLE_QUESTIONS = [
-  "Goi y gi gio :((",
+  "Người lao động đơn phương chấm dứt hợp đồng lao động thì phải báo trước bao nhiêu ngày?",
+  "Tôi mua đất giấy tay năm 2015 giờ làm sổ đỏ được không?",
+  "Người giúp việc gia đình muốn nghỉ việc thì phải báo trước bao lâu?",
+  "Tôi muốn ly hôn thì cần đáp ứng những điều kiện và thủ tục gì?",
 ];
 
 export default function Chat() {

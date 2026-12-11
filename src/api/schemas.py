@@ -23,3 +23,19 @@ class ChatResponse(BaseModel):
     selected_chunk_count: int
 
     answer: LegalAnswer
+
+
+class ChunkDetailResponse(BaseModel):
+    chunk_id: str
+    document_id: int | None = None
+    title: str | None = None
+    legal_type: str | None = None
+    legal_sectors: str | None = None
+    issuing_authority: str | None = None
+    issuance_date: str | None = None
+    article: str | None = None
+    clause: str | None = None
+    point: str | None = None
+    url: str | None = None
+    signers: str | None = None
+    text: str

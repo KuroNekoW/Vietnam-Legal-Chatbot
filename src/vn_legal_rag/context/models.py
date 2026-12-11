@@ -137,6 +137,10 @@ class ArticleContext:
 
             # Do not duplicate hierarchy already printed above.
             if chunk.text and chunk.text.strip():
+                if chunk.chunk_id and chunk.chunk_id.strip():
+                    lines.append(
+                        f"[chunk_id: {chunk.chunk_id.strip()}]"
+                    )
                 lines.append(chunk.text.strip())
 
         return "\n".join(lines)
@@ -169,6 +173,11 @@ class DocumentContext:
         lines: list[str] = []
 
         lines.append("[VĂN BẢN]")
+
+        if self.document_id is not None:
+            lines.append(
+                f"Mã văn bản (document_id): {self.document_id}"
+            )
 
         if self.title:
             lines.append(f"Tiêu đề: {self.title}")

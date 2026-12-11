@@ -93,25 +93,37 @@ class LegalRAGPipeline:
         # 1. QUERY NORMALIZATION
         # ============================================================
 
+        normalized_obj = None
         normalized_query_text: str | None = None
 
         if self.query_normalizer is not None:
-            normalized = self.query_normalizer.normalize(
-                query
-            )
-
-            normalized_query_text = (
-                normalized.normalized_query
-            )
+            try:
+                normalized_obj = self.query_normalizer.normalize(
+                    query
+                )
+                normalized_query_text = (
+                    normalized_obj.normalized_query
+                )
+            except Exception as exc:
+                print(
+                    f"[Pipeline] Query normalization failed: {exc}"
+                )
 
         # ============================================================
         # 2. RETRIEVAL
         # ============================================================
 
-        retrieved = self.retriever.retrieve(
-            query=query,
-            top_k=retrieval_top_k,
-        )
+        if normalized_obj is not None:
+            retrieved = self.retriever.retrieve(
+                query=query,
+                top_k=retrieval_top_k,
+                normalized_query=normalized_obj,
+            )
+        else:
+            retrieved = self.retriever.retrieve(
+                query=query,
+                top_k=retrieval_top_k,
+            )
 
         if not retrieved:
             empty_context = ContextResult(
@@ -140,8 +152,14 @@ class LegalRAGPipeline:
         # 3. RERANK
         # ============================================================
 
+        effective_query = (
+            normalized_query_text.strip()
+            if normalized_query_text and normalized_query_text.strip()
+            else query
+        )
+
         reranked = self.reranker.rerank(
-            query=query,
+            query=effective_query,
             chunks=retrieved,
             top_k=rerank_top_k,
         )
@@ -158,8 +176,14 @@ class LegalRAGPipeline:
         # 5. CONTEXT SELECTOR
         # ============================================================
 
+        selector_query = (
+            f"{query} {effective_query}"
+            if effective_query.casefold() != query.casefold()
+            else query
+        )
+
         selected_context = self.context_selector.select(
-            query=query,
+            query=selector_query,
             context=context,
         )
 

@@ -20,6 +20,7 @@ from vn_legal_rag.retrieval import (
 )
 
 from vn_legal_rag.config import (
+    ANSWER_MAX_TOKENS,
     CHUNK_STORE_DB,
     LLM_MODEL_PATH,
     LLM_CONTEXT_SIZE,
@@ -28,7 +29,17 @@ from vn_legal_rag.config import (
     LLM_TEMPERATURE,
     QDRANT_COLLECTION,
     QDRANT_PATH,
+    SELECTOR_MAX_CHUNKS,
+    SELECTOR_MAX_CHUNKS_PER_DOCUMENT,
+    SELECTOR_MAX_DOCUMENTS,
 )
+
+
+@lru_cache(maxsize=1)
+def get_chunk_store() -> ChunkStore:
+    return ChunkStore(
+        database_path=CHUNK_STORE_DB,
+    )
 
 
 @lru_cache(maxsize=1)
@@ -41,9 +52,7 @@ def get_pipeline() -> LegalRAGPipeline:
         database_path=QDRANT_PATH,
     )
 
-    chunk_store = ChunkStore(
-        database_path=CHUNK_STORE_DB,
-    )
+    chunk_store = get_chunk_store()
 
     llm = LocalLLM(
         model_path=LLM_MODEL_PATH,
@@ -70,16 +79,16 @@ def get_pipeline() -> LegalRAGPipeline:
 
     context_selector = ContextSelector(
         SelectorConfig(
-            max_documents=3,
-            max_chunks=6,
-            max_chunks_per_document=4,
+            max_documents=SELECTOR_MAX_DOCUMENTS,
+            max_chunks=SELECTOR_MAX_CHUNKS,
+            max_chunks_per_document=SELECTOR_MAX_CHUNKS_PER_DOCUMENT,
         )
     )
 
     answer_generator = AnswerGenerator(
         llm=llm,
-        max_tokens=768,
-        temperature=0.0,
+        max_tokens=ANSWER_MAX_TOKENS,
+        temperature=LLM_TEMPERATURE,
     )
 
     return LegalRAGPipeline(

@@ -105,6 +105,7 @@ class Retriever:
         query: str,
         top_k: int = 10,
         candidate_k: int | None = None,
+        normalized_query=None,
     ) -> list[RetrievedChunk]:
 
         query = query.strip()
@@ -136,10 +137,12 @@ class Retriever:
         )
 
         #
-        # Query normalization
+        # Query normalization (reuse pre-normalized result if supplied)
         #
 
-        if self.query_normalizer is not None:
+        normalized = normalized_query
+
+        if normalized is None and self.query_normalizer is not None:
 
             try:
 
@@ -149,7 +152,27 @@ class Retriever:
                     )
                 )
 
-                normalized_query = (
+            except Exception as exc:
+
+                #
+                # Query normalization không được làm
+                # toàn bộ retrieval chết theo.
+                #
+
+                print(
+                    f"[Retriever] Query normalization failed: "
+                    f"{exc}"
+                )
+
+                print(
+                    "[Retriever] Falling back to original query."
+                )
+
+        if normalized is not None:
+
+            try:
+
+                normalized_text = (
                     normalized.normalized_query
                 )
 
@@ -163,16 +186,16 @@ class Retriever:
                 # trong query dùng để embedding.
                 #
 
-                normalized_query = (
+                normalized_text = (
                     self._ensure_constraints(
-                        normalized_query,
+                        normalized_text,
                         normalized.constraints,
                     )
                 )
 
-                normalized_query = (
+                normalized_text = (
                     self._ensure_constraints(
-                        normalized_query,
+                        normalized_text,
                         normalized.temporal_constraints,
                     )
                 )
@@ -193,7 +216,7 @@ class Retriever:
 
                 enriched_query = (
                     self._build_enriched_query(
-                        normalized_query=normalized_query,
+                        normalized_query=normalized_text,
                         question_intent=normalized.question_intent,
                         keywords=normalized.keywords,
                         constraints=normalized.constraints,
@@ -206,14 +229,14 @@ class Retriever:
                 #
 
                 if (
-                    normalized_query
-                    and normalized_query.strip().lower()
+                    normalized_text
+                    and normalized_text.strip().lower()
                     != query.lower()
                 ):
 
                     retrieval_queries.append(
                         (
-                            normalized_query,
+                            normalized_text,
                             "normalized",
                         )
                     )
@@ -228,7 +251,7 @@ class Retriever:
                 if (
                     enriched_query
                     and enriched_query.strip().lower()
-                    != normalized_query.strip().lower()
+                    != normalized_text.strip().lower()
                 ):
 
                     retrieval_queries.append(
@@ -240,13 +263,8 @@ class Retriever:
 
             except Exception as exc:
 
-                #
-                # Query normalization không được làm
-                # toàn bộ retrieval chết theo.
-                #
-
                 print(
-                    f"[Retriever] Query normalization failed: "
+                    f"[Retriever] Enriched query build failed: "
                     f"{exc}"
                 )
 

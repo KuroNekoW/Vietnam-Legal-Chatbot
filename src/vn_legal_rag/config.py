@@ -1,4 +1,9 @@
+import os
 from pathlib import Path
+
+from dotenv import load_dotenv
+
+load_dotenv()
 
 # ============================================================
 # Project
@@ -67,13 +72,26 @@ INDEX_DIR.mkdir(
     exist_ok=True,
 )
 
+QDRANT_HOST = os.getenv(
+    "QDRANT_HOST",
+    "localhost",
+)
+
+QDRANT_PORT = int(
+    os.getenv(
+        "QDRANT_PORT",
+        "6333",
+    )
+)
+
 QDRANT_PATH = (
     INDEX_DIR /
     "qdrant_db"
 )
 
-QDRANT_COLLECTION = (
-    "legal_documents"
+QDRANT_COLLECTION = os.getenv(
+    "QDRANT_COLLECTION",
+    "legal_documents",
 )
 
 # ============================================================
@@ -91,6 +109,20 @@ CHUNK_STORE_DB = (
     RETRIEVAL_DIR / "chunk_store.db"
 )
 
+RETRIEVAL_TOP_K = 30
+
+RERANK_TOP_K = 10
+
+# ============================================================
+# Context Selection
+# ============================================================
+
+SELECTOR_MAX_DOCUMENTS = 3
+
+SELECTOR_MAX_CHUNKS = 6
+
+SELECTOR_MAX_CHUNKS_PER_DOCUMENT = 4
+
 # ============================================================
 # LLM
 # ============================================================
@@ -106,6 +138,8 @@ LLM_CONTEXT_SIZE = 4096
 LLM_GPU_LAYERS = -1
 
 LLM_MAX_TOKENS = 512
+
+ANSWER_MAX_TOKENS = 768
 
 LLM_TEMPERATURE = 0.0
 

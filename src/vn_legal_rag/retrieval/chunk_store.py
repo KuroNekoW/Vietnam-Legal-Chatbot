@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 from pathlib import Path
 from typing import Iterable
 
@@ -31,29 +32,33 @@ class ChunkStore:
             exist_ok=True,
         )
 
+        self._lock = threading.RLock()
+
         self.connection = sqlite3.connect(
             str(self.database_path),
+            check_same_thread=False,
         )
 
-        self.connection.execute(
-            """
-            PRAGMA journal_mode=WAL
-            """
-        )
+        with self._lock:
+            self.connection.execute(
+                """
+                PRAGMA journal_mode=WAL
+                """
+            )
 
-        self.connection.execute(
-            """
-            PRAGMA synchronous=NORMAL
-            """
-        )
+            self.connection.execute(
+                """
+                PRAGMA synchronous=NORMAL
+                """
+            )
 
-        self.connection.execute(
-            """
-            PRAGMA temp_store=MEMORY
-            """
-        )
+            self.connection.execute(
+                """
+                PRAGMA temp_store=MEMORY
+                """
+            )
 
-        self._create_table()
+            self._create_table()
 
     # ==========================================================
     # Database
@@ -235,52 +240,53 @@ class ChunkStore:
             for chunk in chunks
         ]
 
-        self.connection.executemany(
-            """
-            INSERT OR REPLACE INTO chunks (
+        with self._lock:
+            self.connection.executemany(
+                """
+                INSERT OR REPLACE INTO chunks (
 
-                chunk_id,
-                document_id,
+                    chunk_id,
+                    document_id,
 
-                article,
-                article_no,
+                    article,
+                    article_no,
 
-                clause,
-                clause_no,
+                    clause,
+                    clause_no,
 
-                point,
-                point_no,
+                    point,
+                    point_no,
 
-                chunk_index,
-                sub_chunk_index,
+                    chunk_index,
+                    sub_chunk_index,
 
-                start_char,
-                end_char,
+                    start_char,
+                    end_char,
 
-                title,
+                    title,
 
-                legal_type,
-                legal_sectors,
+                    legal_type,
+                    legal_sectors,
 
-                issuing_authority,
-                issuance_date,
+                    issuing_authority,
+                    issuance_date,
 
-                url,
-                signers,
+                    url,
+                    signers,
 
-                text
+                    text
 
+                )
+
+                VALUES (
+                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                )
+                """,
+                rows,
             )
 
-            VALUES (
-                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-            )
-            """,
-            rows,
-        )
-
-        self.connection.commit()
+            self.connection.commit()
 
     # ==========================================================
     # Lookup
@@ -291,48 +297,49 @@ class ChunkStore:
         chunk_id: str,
     ) -> dict | None:
 
-        cursor = self.connection.execute(
-            """
-            SELECT
-                chunk_id,
-                document_id,
+        with self._lock:
+            cursor = self.connection.execute(
+                """
+                SELECT
+                    chunk_id,
+                    document_id,
 
-                article,
-                article_no,
+                    article,
+                    article_no,
 
-                clause,
-                clause_no,
+                    clause,
+                    clause_no,
 
-                point,
-                point_no,
+                    point,
+                    point_no,
 
-                chunk_index,
-                sub_chunk_index,
+                    chunk_index,
+                    sub_chunk_index,
 
-                start_char,
-                end_char,
+                    start_char,
+                    end_char,
 
-                title,
+                    title,
 
-                legal_type,
-                legal_sectors,
+                    legal_type,
+                    legal_sectors,
 
-                issuing_authority,
-                issuance_date,
+                    issuing_authority,
+                    issuance_date,
 
-                url,
-                signers,
+                    url,
+                    signers,
 
-                text
+                    text
 
-            FROM chunks
+                FROM chunks
 
-            WHERE chunk_id = ?
-            """,
-            (chunk_id,),
-        )
+                WHERE chunk_id = ?
+                """,
+                (chunk_id,),
+            )
 
-        row = cursor.fetchone()
+            row = cursor.fetchone()
 
         if row is None:
             return None
@@ -439,48 +446,51 @@ class ChunkStore:
                 for _ in batch
             )
 
-            cursor = self.connection.execute(
-                f"""
-                SELECT
-                    chunk_id,
-                    document_id,
+            with self._lock:
+                cursor = self.connection.execute(
+                    f"""
+                    SELECT
+                        chunk_id,
+                        document_id,
 
-                    article,
-                    article_no,
+                        article,
+                        article_no,
 
-                    clause,
-                    clause_no,
+                        clause,
+                        clause_no,
 
-                    point,
-                    point_no,
+                        point,
+                        point_no,
 
-                    chunk_index,
-                    sub_chunk_index,
+                        chunk_index,
+                        sub_chunk_index,
 
-                    start_char,
-                    end_char,
+                        start_char,
+                        end_char,
 
-                    title,
+                        title,
 
-                    legal_type,
-                    legal_sectors,
+                        legal_type,
+                        legal_sectors,
 
-                    issuing_authority,
-                    issuance_date,
+                        issuing_authority,
+                        issuance_date,
 
-                    url,
-                    signers,
+                        url,
+                        signers,
 
-                    text
+                        text
 
-                FROM chunks
+                    FROM chunks
 
-                WHERE chunk_id IN ({placeholders})
-                """,
-                batch,
-            )
+                    WHERE chunk_id IN ({placeholders})
+                    """,
+                    batch,
+                )
 
-            for row in cursor.fetchall():
+                rows = cursor.fetchall()
+
+            for row in rows:
 
                 record = dict(
                     zip(
@@ -502,12 +512,13 @@ class ChunkStore:
     @property
     def count(self) -> int:
 
-        return self.connection.execute(
-            """
-            SELECT COUNT(*)
-            FROM chunks
-            """
-        ).fetchone()[0]
+        with self._lock:
+            return self.connection.execute(
+                """
+                SELECT COUNT(*)
+                FROM chunks
+                """
+            ).fetchone()[0]
 
     # ==========================================================
     # Close
@@ -515,7 +526,8 @@ class ChunkStore:
 
     def close(self):
 
-        self.connection.close()
+        with self._lock:
+            self.connection.close()
 
     def __enter__(self):
 

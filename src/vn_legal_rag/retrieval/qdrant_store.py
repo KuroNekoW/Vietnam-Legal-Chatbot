@@ -13,6 +13,11 @@ from qdrant_client.http.models import (
     VectorParams,
 )
 
+from vn_legal_rag.config import (
+    QDRANT_HOST,
+    QDRANT_PORT,
+)
+
 
 class QdrantStore:
     """
@@ -49,6 +54,8 @@ class QdrantStore:
         dimension: int,
         database_path: str | Path | None = None,
         upsert_batch_size: int = 128,
+        host: str = QDRANT_HOST,
+        port: int = QDRANT_PORT,
     ):
         self.collection_name = collection_name
         self.upsert_batch_size = upsert_batch_size
@@ -67,8 +74,8 @@ class QdrantStore:
         )
 
         self.client = QdrantClient(
-            host="localhost",
-            port=6333,
+            host=host,
+            port=port,
             timeout=600,
             prefer_grpc=False,
         )

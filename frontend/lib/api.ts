@@ -32,6 +32,22 @@ export interface ChatResponse {
   answer: LegalAnswer;
 }
 
+export interface ChunkDetail {
+  chunk_id: string;
+  document_id: number | null;
+  title: string | null;
+  legal_type: string | null;
+  legal_sectors: string | null;
+  issuing_authority: string | null;
+  issuance_date: string | null;
+  article: string | null;
+  clause: string | null;
+  point: string | null;
+  url: string | null;
+  signers: string | null;
+  text: string;
+}
+
 declare const process: {
   env: {
     NEXT_PUBLIC_API_URL?: string;
@@ -75,4 +91,33 @@ export async function sendChat(
   }
 
   return response.json() as Promise<ChatResponse>;
+}
+
+export async function fetchChunk(
+  chunkId: string,
+): Promise<ChunkDetail> {
+  const response = await fetch(
+    `${API_BASE_URL}/api/chunks/${encodeURIComponent(chunkId)}`,
+    {
+      method: "GET",
+    },
+  );
+
+  if (!response.ok) {
+    let message = `API error: ${response.status}`;
+
+    try {
+      const errorData = await response.json();
+
+      if (typeof errorData?.detail === "string") {
+        message = errorData.detail;
+      }
+    } catch {
+      // Keep fallback error message.
+    }
+
+    throw new Error(message);
+  }
+
+  return response.json() as Promise<ChunkDetail>;
 }

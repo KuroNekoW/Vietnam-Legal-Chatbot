@@ -430,6 +430,67 @@ button {
   word-break: break-all;
 }
 
+.citation-source-actions {
+  margin-top: 10px;
+}
+
+.citation-source-btn {
+  padding: 5px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-muted);
+  color: var(--ink);
+  font-size: 12px;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.citation-source-btn:hover {
+  border-color: var(--accent);
+}
+
+.citation-source-box {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-muted);
+}
+
+.citation-source-meta {
+  margin-bottom: 6px;
+  color: var(--ink-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.citation-source-text {
+  white-space: pre-wrap;
+  line-height: 1.6;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.citation-source-status {
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.citation-source-error {
+  font-size: 12px;
+  color: var(--accent);
+}
+
+.citation-source-link {
+  display: inline-block;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--accent);
+  text-decoration: underline;
+}
+
 /* ============================================================
    WARNING / NOTE / ERROR
    ============================================================ */

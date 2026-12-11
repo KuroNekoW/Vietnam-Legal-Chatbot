@@ -3,8 +3,16 @@ from __future__ import annotations
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
-from api.dependencies import get_pipeline
-from api.schemas import ChatRequest, ChatResponse
+from api.dependencies import get_chunk_store, get_pipeline
+from api.schemas import (
+    ChatRequest,
+    ChatResponse,
+    ChunkDetailResponse,
+)
+from vn_legal_rag.config import (
+    RERANK_TOP_K,
+    RETRIEVAL_TOP_K,
+)
 
 
 app = FastAPI(
@@ -50,8 +58,8 @@ def chat(request: ChatRequest):
 
         result = pipeline.run(
             query=query,
-            retrieval_top_k=30,
-            rerank_top_k=10,
+            retrieval_top_k=RETRIEVAL_TOP_K,
+            rerank_top_k=RERANK_TOP_K,
         )
 
         return ChatResponse(
@@ -73,3 +81,31 @@ def chat(request: ChatRequest):
             status_code=500,
             detail=str(exc),
         ) from exc
+
+
+@app.get(
+    "/api/chunks/{chunk_id}",
+    response_model=ChunkDetailResponse,
+)
+def get_chunk(chunk_id: str):
+    clean_id = chunk_id.strip()
+
+    if not clean_id:
+        raise HTTPException(
+            status_code=400,
+            detail="chunk_id must not be empty.",
+        )
+
+    chunk_store = get_chunk_store()
+    record = chunk_store.get(clean_id)
+
+    if record is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Chunk not found: {clean_id}",
+        )
+
+    if record.get("text") is None:
+        record = {**record, "text": ""}
+
+    return ChunkDetailResponse(**record)
