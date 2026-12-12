@@ -37,6 +37,7 @@ class LocalLLM:
         self.n_ctx = n_ctx
         self.temperature = temperature
         self.max_tokens = max_tokens
+        self.last_usage: dict[str, int] | None = None
 
         print(
             f"Loading local LLM: {self.model_path}"
@@ -131,6 +132,7 @@ class LocalLLM:
 
             response_format=response_format,
         )
+        self.last_usage = response.get("usage")
 
         content = (
             response["choices"][0]

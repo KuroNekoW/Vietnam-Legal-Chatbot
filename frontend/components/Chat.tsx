@@ -8,7 +8,7 @@ import {
 } from "react";
 
 import {
-  sendChat,
+  sendChatStream,
   type ChatResponse,
 } from "@/lib/api";
 
@@ -39,6 +39,8 @@ export default function Chat() {
 
   const [loading, setLoading] =
     useState(false);
+
+  const [progress, setProgress] = useState("Đang khởi tạo...");
 
   const [error, setError] =
     useState<string | null>(null);
@@ -78,9 +80,22 @@ export default function Chat() {
     ]);
 
     setLoading(true);
+    setProgress("Đang khởi tạo...");
 
     try {
-      const result = await sendChat(query);
+      const result = await sendChatStream(query, ({ stage }) => {
+        const labels: Record<string, string> = {
+          initializing: "Đang khởi tạo hệ thống...",
+          normalizing: "Đang phân tích câu hỏi...",
+          retrieving: "Đang tìm văn bản liên quan...",
+          reranking: "Đang xếp hạng căn cứ...",
+          building_context: "Đang xây dựng ngữ cảnh...",
+          selecting_context: "Đang chọn căn cứ phù hợp...",
+          generating: "Đang soạn câu trả lời...",
+          done: "Đã hoàn tất.",
+        };
+        setProgress(labels[stage] ?? "Đang xử lý câu hỏi...");
+      });
 
       setLastResult(result);
 
@@ -213,7 +228,7 @@ export default function Chat() {
                       <span className="loading-dot" />
 
                       <span className="loading-text">
-                        Đang xử lý câu hỏi...
+                        {progress}
                       </span>
                     </div>
                   </div>

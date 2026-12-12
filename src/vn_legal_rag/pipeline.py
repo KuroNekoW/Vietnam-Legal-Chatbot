@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+import time
+from typing import Callable
 
 from vn_legal_rag.context import (
     ContextBuilder,
@@ -21,6 +23,7 @@ from vn_legal_rag.retrieval import (
 # Đổi import này thành path hiện tại của QueryNormalizer
 # nếu package query của bạn có tên khác.
 from vn_legal_rag.query.normalizer import QueryNormalizer
+from vn_legal_rag.guardrails import enforce_output_guardrails
 
 
 @dataclass
@@ -39,6 +42,9 @@ class RAGPipelineResult:
     final_context: ContextResult
 
     answer: LegalAnswer
+    latency_ms: dict[str, float] | None = None
+    token_usage: dict | None = None
+    retrieved_chunk_ids: list[str] | None = None
 
 
 class LegalRAGPipeline:
@@ -79,6 +85,7 @@ class LegalRAGPipeline:
         retrieval_top_k: int = 30,
         rerank_top_k: int = 10,
         metadata_filters: dict | None = None,
+        progress_callback: Callable[[str], None] | None = None,
     ) -> RAGPipelineResult:
         """
         Run the complete RAG pipeline.
@@ -89,6 +96,16 @@ class LegalRAGPipeline:
             )
 
         query = query.strip()
+        request_started = time.perf_counter()
+        latency_ms: dict[str, float] = {}
+
+        def stage(name: str) -> float:
+            if progress_callback is not None:
+                progress_callback(name)
+            return time.perf_counter()
+
+        def elapsed(name: str, started: float) -> None:
+            latency_ms[name] = round((time.perf_counter() - started) * 1000, 2)
 
         # ============================================================
         # 1. QUERY NORMALIZATION
@@ -97,6 +114,7 @@ class LegalRAGPipeline:
         normalized_obj = None
         normalized_query_text: str | None = None
 
+        phase_started = stage("normalizing")
         if self.query_normalizer is not None:
             try:
                 normalized_obj = self.query_normalizer.normalize(
@@ -109,11 +127,13 @@ class LegalRAGPipeline:
                 print(
                     f"[Pipeline] Query normalization failed: {exc}"
                 )
+        elapsed("normalize", phase_started)
 
         # ============================================================
         # 2. RETRIEVAL
         # ============================================================
 
+        phase_started = stage("retrieving")
         if normalized_obj is not None:
             retrieval_options = {}
             if metadata_filters:
@@ -133,6 +153,8 @@ class LegalRAGPipeline:
                 top_k=retrieval_top_k,
                 **retrieval_options,
             )
+        elapsed("retrieval", phase_started)
+        latency_ms.update(getattr(self.retriever, "last_latency_ms", {}))
 
         if not retrieved:
             empty_context = ContextResult(
@@ -142,10 +164,16 @@ class LegalRAGPipeline:
                 document_count=0,
             )
 
+            phase_started = stage("generating")
             answer = self.answer_generator.generate(
                 query=query,
                 context=empty_context,
             )
+            answer = enforce_output_guardrails(answer, set())
+            elapsed("generate", phase_started)
+            latency_ms["total"] = round((time.perf_counter() - request_started) * 1000, 2)
+            if progress_callback is not None:
+                progress_callback("done")
 
             return RAGPipelineResult(
                 query=query,
@@ -155,6 +183,9 @@ class LegalRAGPipeline:
                 context_before_selection=empty_context,
                 final_context=empty_context,
                 answer=answer,
+                latency_ms=latency_ms,
+                token_usage=getattr(self.answer_generator.llm, "last_usage", None),
+                retrieved_chunk_ids=[],
             )
 
         # ============================================================
@@ -167,19 +198,23 @@ class LegalRAGPipeline:
             else query
         )
 
+        phase_started = stage("reranking")
         reranked = self.reranker.rerank(
             query=effective_query,
             chunks=retrieved,
             top_k=rerank_top_k,
         )
+        elapsed("rerank", phase_started)
 
         # ============================================================
         # 4. CONTEXT BUILDER
         # ============================================================
 
+        phase_started = stage("building_context")
         context = self.context_builder.build(
             reranked
         )
+        elapsed("context_build", phase_started)
 
         # ============================================================
         # 5. CONTEXT SELECTOR
@@ -191,19 +226,30 @@ class LegalRAGPipeline:
             else query
         )
 
+        phase_started = stage("selecting_context")
         selected_context = self.context_selector.select(
             query=selector_query,
             context=context,
         )
+        elapsed("context_select", phase_started)
 
         # ============================================================
         # 6. ANSWER GENERATION
         # ============================================================
 
+        phase_started = stage("generating")
         answer = self.answer_generator.generate(
             query=query,
             context=selected_context,
         )
+        answer = enforce_output_guardrails(
+            answer,
+            {chunk.chunk_id for chunk in selected_context.iter_chunks()},
+        )
+        elapsed("generate", phase_started)
+        latency_ms["total"] = round((time.perf_counter() - request_started) * 1000, 2)
+        if progress_callback is not None:
+            progress_callback("done")
 
         return RAGPipelineResult(
             query=query,
@@ -213,4 +259,7 @@ class LegalRAGPipeline:
             context_before_selection=context,
             final_context=selected_context,
             answer=answer,
+            latency_ms=latency_ms,
+            token_usage=getattr(self.answer_generator.llm, "last_usage", None),
+            retrieved_chunk_ids=[chunk.chunk_id for chunk in retrieved],
         )

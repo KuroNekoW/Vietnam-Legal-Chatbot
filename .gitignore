@@ -1,5 +1,10 @@
 .venv/
 data/
+!data/
+data/*
+!data/evaluation/
+data/evaluation/*
+!data/evaluation/retrieval_eval.jsonl
 __pycache__/
 qdrant_storage/
 models/

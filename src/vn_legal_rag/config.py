@@ -147,6 +147,9 @@ ANSWER_MAX_TOKENS = 768
 
 LLM_TEMPERATURE = 0.0
 
+CHAT_RATE_LIMIT_PER_MINUTE = max(1, int(os.getenv("CHAT_RATE_LIMIT_PER_MINUTE", "30")))
+CHAT_API_KEY = os.getenv("CHAT_API_KEY", "").strip()
+
 # ============================================================
 # Reranker
 # ============================================================

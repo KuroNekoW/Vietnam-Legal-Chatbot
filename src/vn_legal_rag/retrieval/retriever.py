@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import time
 
 
 @dataclass
@@ -98,6 +99,7 @@ class Retriever:
         self.vector_store = vector_store
         self.chunk_store = chunk_store
         self.query_normalizer = query_normalizer
+        self.last_latency_ms: dict[str, float] = {}
 
     # ==========================================================
     # Public retrieval
@@ -113,6 +115,13 @@ class Retriever:
     ) -> list[RetrievedChunk]:
 
         query = query.strip()
+        self.last_latency_ms = {}
+
+        def add_latency(name: str, started: float) -> None:
+            self.last_latency_ms[name] = round(
+                self.last_latency_ms.get(name, 0.0) + (time.perf_counter() - started) * 1000,
+                2,
+            )
 
         if not query:
             return []
@@ -299,11 +308,13 @@ class Retriever:
             # E5 query embedding
             #
 
+            phase_started = time.perf_counter()
             query_vector = (
                 self.embedding_model.encode_query(
                     search_query
                 )
             )
+            add_latency("embed", phase_started)
 
             #
             # Qdrant
@@ -312,11 +323,13 @@ class Retriever:
             search_options = {}
             if metadata_filters:
                 search_options["metadata_filters"] = metadata_filters
+            phase_started = time.perf_counter()
             results = self.vector_store.search(
                 query_vector=query_vector,
                 limit=candidate_k,
                 **search_options,
             )
+            add_latency("search", phase_started)
 
             for rank, result in enumerate(results, start=1):
 
@@ -347,11 +360,13 @@ class Retriever:
             [query] + ([normalized.normalized_query] if normalized is not None else [])
         ))
         bm25_search = getattr(self.chunk_store, "search_bm25", None)
+        phase_started = time.perf_counter()
         bm25_results = (
             bm25_search(bm25_query, limit=candidate_k, metadata_filters=metadata_filters)
-            if callable(bm25_search)
-            else []
+            if callable(bm25_search) else []
         )
+        if callable(bm25_search):
+            add_latency("bm25_search", phase_started)
         for rank, (chunk_id, _bm25_score) in enumerate(bm25_results, start=1):
             existing = candidate_map.get(chunk_id)
             if existing is None:
@@ -386,6 +401,7 @@ class Retriever:
 
         # Expand top-ranked evidence with nearby chunks from the same article.
         expanded_ids = {chunk_id for chunk_id, _ in candidates}
+        phase_started = time.perf_counter()
         for chunk_id, _ in candidates[: min(5, len(candidates))]:
             get_adjacent = getattr(self.chunk_store, "get_adjacent", None)
             adjacent_chunks = (
@@ -402,6 +418,8 @@ class Retriever:
                         "search_query": query,
                     }
                     expanded_ids.add(adjacent_id)
+        if callable(getattr(self.chunk_store, "get_adjacent", None)):
+            add_latency("context_expansion", phase_started)
         candidates = sorted(candidate_map.items(), key=lambda item: item[1]["score"], reverse=True)
         candidates = candidates[:candidate_k]
 
@@ -414,9 +432,11 @@ class Retriever:
             for chunk_id, _ in candidates
         ]
 
+        phase_started = time.perf_counter()
         records = self.chunk_store.get_many(
             chunk_ids
         )
+        add_latency("chunk_lookup", phase_started)
 
         # ------------------------------------------------------
         # Build RetrievedChunk

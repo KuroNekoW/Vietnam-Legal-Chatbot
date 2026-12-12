@@ -1,6 +1,6 @@
 # Trạng Thái Hiện Tại Của Project (Vietnam Legal Chatbot)
 
-> **Cập nhật lần cuối:** 2026-12-11
+> **Cập nhật lần cuối:** 2026-12-12
 > **Quy tắc vận hành:** Xem `docs/AGENT_RULES.md`. Danh sách cải tiến chi tiết theo giáo trình: `docs/IMPROVEMENT_TODO.md`.
 
 ---
@@ -12,7 +12,7 @@
 - **Text & Metadata Store:** SQLite `ChunkStore` (`data/retrieval/chunk_store.db`) — `src/vn_legal_rag/retrieval/chunk_store.py`
 - **Reranker:** `AITeamVN/Vietnamese_Reranker` — `src/vn_legal_rag/retrieval/reranker.py`
 - **Local LLM:** `models/Qwen3-4B-Q4_K_M.gguf` qua `llama-cpp-python` (`LocalLLM`) — `src/vn_legal_rag/llm/llama_cpp.py`
-- **Backend API:** FastAPI (`GET /api/health`, `POST /api/chat`) — `src/api/main.py`
+- **Backend API:** FastAPI (`GET /api/health`, `POST /api/chat`, `POST /api/chat/stream`) — `src/api/main.py`
 - **Frontend UI:** Next.js / React (`frontend/app/`, `frontend/components/`)
 
 ---
@@ -44,7 +44,7 @@
 - [x] Runner CLI end-to-end (`scripts/run_rag.py`)
 - [x] FastAPI backend với `/api/health`, `/api/chat`, `GET /api/chunks/{chunk_id}` (`Source Viewer`) và cấu hình CORS cho localhost + Vercel
 - [x] Giao diện Next.js (`Chat.tsx`, `ChatMessage.tsx`, `CitationCard.tsx` hỗ trợ xem văn bản gốc, `DebugPanel.tsx`, `ThemeToggle.tsx`, `SealMark.tsx`)
-- [x] Bộ unit tests (`tests/test_answer_generator.py`, `tests/test_answer_schema.py`, `tests/test_p0_fixes.py`) và 7 mẫu gán nhãn mở đầu trong `data/evaluation/retrieval_eval.jsonl`
+- [x] Bộ unit tests (`tests/test_answer_generator.py`, `tests/test_answer_schema.py`, `tests/test_p0_fixes.py`, `tests/test_safety.py`) và 50 ca hỏi trong `data/evaluation/retrieval_eval.jsonl` (6 ca có nhãn gold retrieval)
 - [x] Bộ tài liệu quy chuẩn làm việc & kế hoạch cải tiến (`AGENTS.md`, `docs/AGENT_RULES.md`, `docs/PROJECT_STATUS.md`, `docs/IMPROVEMENT_TODO.md`)
 - [x] Hoàn thiện toàn bộ sửa lỗi ưu tiên **P0 (P0.1 – P0.5)**: khử gọi trùng `QueryNormalizer`, render `document_id`/`chunk_id` + hậu kiểm `Citation Verifier`, đưa phân cấp pháp lý vào `Reranker` + dùng `normalized_query` cho `Reranker`/`ContextSelector`, đảm bảo thread-safety SQLite `ChunkStore` + đồng bộ `config.py`, dọn placeholder UI + bổ sung `Source Viewer`
 
@@ -63,12 +63,23 @@
 
 ### Tính năng chưa hoàn thiện / Mở rộng (P1 – P3)
 - [x] **P1 — RAG 2.0 & Prompting:** Hoàn thành P1.1–P1.5: Hybrid Search BM25 + RRF, Context Expansion, chunking theo tokenizer E5 với trần 512 token cho embedding input, prompt retry/reasoning, và metadata hiệu lực cùng Qdrant pre-filter.
-- [ ] **P2 — Evaluation & Guardrails:** Viết code đánh giá trong `src/vn_legal_rag/evaluation/` (đang trống), mở rộng `retrieval_eval.jsonl` lên 50–100 câu, bổ sung Guardrails (PII, prompt injection, out-of-domain, rate limiting) và SSE streaming.
+- [ ] **P2 — Evaluation & Guardrails:** Đã có pipeline đánh giá, guardrails, API safety và SSE; cần gán nhãn gold retrieval cho 44 ca còn thiếu để hoàn tất đánh giá retrieval đáng tin cậy.
 - [ ] **P3 — Stateful & Agentic RAG:** Session Store đa lượt + History Compaction, Adaptive/Corrective RAG + Query Decomposition, Long-term User Memory / Temporal Legal Knowledge Graph.
 
 ---
 
 ## 4. Lịch Sử Chỉnh Sửa (Changelog)
+
+### [2026-12-12 12:21] — Triển khai P2 Evaluation, Guardrails và SSE
+- **Yêu cầu / Mục tiêu:** Thực hiện P2.1–P2.3 theo `docs/IMPROVEMENT_TODO.md`.
+- **Đã thực hiện:**
+  - P2.1: Tạo metrics Recall@K, Precision@K, MRR, NDCG@K; kiểm tra citation/attribution, proxy context adherence/completeness, negative rejection và tùy chọn local LLM judge. Pipeline ghi latency normalize/embed/search/rerank/context/generate và token usage. Tập eval có 50 truy vấn đa dạng, trong đó 6 truy vấn đã có nhãn gold.
+  - P2.2: Thêm chặn prompt injection/OOD cơ bản, che PII trước pipeline, output guardrails cho citation và hướng dẫn hành vi trái luật/nhận dạng luật sư giả, rate limit, API key tùy chọn, CORS giới hạn GET/POST và JSON structured logging.
+  - P2.3: Thêm `/api/chat/stream` gửi sự kiện tiến trình SSE; frontend hiển thị trạng thái normalizing, retrieval, reranking, context và generation.
+  - Thêm `tests/test_safety.py` cho guardrails, metrics và luồng SSE.
+- **Files bị ảnh hưởng:** `.gitignore`, `src/vn_legal_rag/evaluation/`, `src/vn_legal_rag/guardrails/`, `src/vn_legal_rag/pipeline.py`, `src/vn_legal_rag/llm/llama_cpp.py`, `src/vn_legal_rag/config.py`, `src/api/main.py`, `src/api/schemas.py`, `src/api/security.py`, `src/api/logging_config.py`, `frontend/lib/api.ts`, `frontend/components/Chat.tsx`, `data/evaluation/retrieval_eval.jsonl`, `scripts/evaluate_rag.py`, `tests/test_safety.py`, `docs/IMPROVEMENT_TODO.md`, `docs/PROJECT_STATUS.md`.
+- **Kiểm thử / Xác minh:** `pytest tests/test_safety.py tests/test_p0_fixes.py tests/test_answer_generator.py tests/test_answer_schema.py -q`: **26 passed** (có cảnh báo deprecation từ Starlette/httpx và thông báo teardown của `multiprocess` sau khi pytest kết thúc). `npx tsc --noEmit` và `npx eslint components/Chat.tsx lib/api.ts`: exit code 0. `python -m compileall -q src/vn_legal_rag src/api scripts/evaluate_rag.py`, import app/kiểm tra routes, `evaluate_rag.py --help`, đếm JSONL (50 ca; 6 gold) và `git diff --check` đều thành công.
+- **Việc còn lại / Ghi chú:** 44 truy vấn eval chưa được gán chunk gold; evaluator bỏ qua retrieval metrics cho chúng. Context adherence/completeness mặc định là proxy từ token, có thể bật `--llm-judge` để chấm thêm bằng model local. Guardrail OOD hiện dùng heuristic từ khóa; rate limit lưu trong bộ nhớ từng process.
 
 ### [2026-12-11 23:52] — Hoàn tất P1.3 và P1.5
 - **Yêu cầu / Mục tiêu:** Hoàn thiện hai hạng mục P1 còn thiếu sau lượt triển khai trước.

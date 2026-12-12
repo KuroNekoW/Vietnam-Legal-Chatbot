@@ -39,6 +39,9 @@ class ChatResponse(BaseModel):
     selected_chunk_count: int
 
     answer: LegalAnswer
+    latency_ms: dict[str, float] = Field(default_factory=dict)
+    token_usage: dict | None = None
+    redacted_pii: list[str] = Field(default_factory=list)
 
 
 class ChunkDetailResponse(BaseModel):

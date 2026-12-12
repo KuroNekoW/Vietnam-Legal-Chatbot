@@ -110,16 +110,16 @@ Tài liệu này đối chiếu toàn bộ nội dung từ 7 bộ slide trong `d
 
 ### P2 — Evaluation Pipeline, Guardrails & Production Readiness (Theo Buổi 1, 2, 3, 6)
 
-- [ ] **P2.1 — Xây dựng Module Đánh Giá Tự Động trong `src/vn_legal_rag/evaluation/`**
+- [ ] **P2.1 — Xây dựng Module Đánh Giá Tự Động trong `src/vn_legal_rag/evaluation/`** (phần code hoàn tất; còn gán nhãn gold cho 44 truy vấn)
   - *File*: `src/vn_legal_rag/evaluation/` (đang trống), mở rộng `data/evaluation/retrieval_eval.jsonl`
   - *Việc cần làm*:
-    1. Mở rộng tập `retrieval_eval.jsonl` lên tối thiểu 50–100 câu hỏi đa dạng (lao động, đất đai, dân sự, giao thông, câu hỏi hội thoại đời thường, câu hỏi ngoại lệ, câu hỏi không đủ căn cứ).
+    1. Mở rộng tập `retrieval_eval.jsonl` lên tối thiểu 50–100 câu hỏi đa dạng (đã có 50; cần bổ sung nhãn gold cho 44 câu truy vấn chưa gán nhãn).
     2. Cài đặt metric **Retrieval**: `Recall@K`, `Precision@K`, `MRR`, `NDCG@K`.
     3. Cài đặt metric **Generation (RAGAS / LLM-as-a-judge)**: `Context Adherence` (Faithfulness), `Chunk Attribution`, `Completeness`, `Citation Validity` (tỷ lệ citation tồn tại thật trong context), `Negative Rejection Accuracy`.
     4. Đo và log **Latency breakdown** (normalize, embed, search, rerank, select, generate) & token usage.
   - *Liên kết Slide*: Buổi 1 (Slide 31), Buổi 3 (Slide 27, 45–47).
 
-- [ ] **P2.2 — Triển khai Guardrails & Safety Testing (7 Nhóm Kịch Bản Buổi 3)**
+- [x] **P2.2 — Triển khai Guardrails & Safety Testing (7 Nhóm Kịch Bản Buổi 3)**
   - *File*: `src/vn_legal_rag/guardrails/` (mới), `src/api/main.py`, `tests/test_safety.py`
   - *Việc cần làm*:
     1. **Input Guardrails**: Chặn prompt injection / prefix injection / jailbreak cơ bản, phát hiện và che/cảnh báo **PII** (CCCD, SĐT, số tài khoản) trước khi ghi log hoặc lưu session; kiểm soát câu hỏi **Out-of-Domain** (ngoài pháp luật Việt Nam).
@@ -127,7 +127,7 @@ Tài liệu này đối chiếu toàn bộ nội dung từ 7 bộ slide trong `d
     3. **API Operational Safety**: Rate limiting cho `/api/chat` (quan trọng khi public qua Cloudflare Tunnel), optional API key / shared secret header, siết CORS `allow_methods=["GET", "POST"]`, thêm structured logging (`loguru`) để observability.
   - *Liên kết Slide*: Buổi 1 (Slide 33), Buổi 3 (Slide 28, 45–52), Buổi 6 (Slide 11, 45).
 
-- [ ] **P2.3 — Streaming / SSE cho Trải Nghiệm Thời Gian Thực**
+- [x] **P2.3 — Streaming / SSE cho Trải Nghiệm Thời Gian Thực**
   - *File*: `src/api/main.py`, `src/vn_legal_rag/pipeline.py`, `frontend/lib/api.ts`, `frontend/components/Chat.tsx`
   - *Việc cần làm*: Thêm endpoint `POST /api/chat/stream` (SSE) phát tiến trình từng giai đoạn (`normalizing` → `retrieving` → `reranking` → `building_context` → `generating` → `done`) để giảm cảm giác chờ đợi khi chạy Qwen3-4B local.
 
